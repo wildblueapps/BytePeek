@@ -54,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,10 +62,13 @@ import androidx.compose.ui.unit.dp
 import com.personal.bytepeek.model.FileCategory
 import com.personal.bytepeek.model.FileNode
 import com.personal.bytepeek.model.ScanProgress
+import com.personal.bytepeek.scanner.StorageScanner
 import com.personal.bytepeek.ui.treemap.TreemapCanvas
 import com.personal.bytepeek.ui.treemap.TreemapItem
 import com.personal.bytepeek.util.formatBytes
 import com.personal.bytepeek.util.formatPercent
+
+private const val VIRTUAL_SYSTEM_PATH = "virtual://system"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -91,14 +95,46 @@ fun FilesTab(
         return
     }
 
+    val context = LocalContext.current
     var selectedFile by remember { mutableStateOf<FileNode?>(null) }
     var selectedSmallGroup by remember { mutableStateOf<TreemapItem.SmallGroup?>(null) }
     var filePendingDelete by remember { mutableStateOf<FileNode?>(null) }
 
-    val currentFolder = remember(rootNode, currentPathStack) {
+    val deviceTotals = remember(rootNode, isScanning) {
+        StorageScanner.getDeviceStorageTotals(context)
+    }
+
+    val rawCurrentFolder = remember(rootNode, currentPathStack) {
         if (rootNode == null) return@remember null
         val targetPath = currentPathStack.lastOrNull() ?: rootNode.path
         rootNode.findByPath(targetPath) ?: rootNode
+    }
+
+    val isAtRoot = rootNode != null && rawCurrentFolder?.path == rootNode.path
+
+    // At the root level, reconcile scanned files with real OS used space
+    val currentFolder = remember(rawCurrentFolder, isAtRoot, deviceTotals) {
+        if (rawCurrentFolder == null || !isAtRoot || deviceTotals == null) {
+            return@remember rawCurrentFolder
+        }
+        val (totalBytes, freeBytes) = deviceTotals
+        val usedBytes = (totalBytes - freeBytes).coerceAtLeast(rawCurrentFolder.size)
+        val otherSystemBytes = (usedBytes - rawCurrentFolder.size).coerceAtLeast(0L)
+
+        if (otherSystemBytes <= 0L) {
+            rawCurrentFolder
+        } else {
+            val systemNode = FileNode(
+                name = "Apps / System / Protected",
+                path = VIRTUAL_SYSTEM_PATH,
+                size = otherSystemBytes,
+                isDirectory = false
+            )
+            rawCurrentFolder.copy(
+                size = usedBytes,
+                children = (rawCurrentFolder.children + systemNode).sortedByDescending { it.size }
+            )
+        }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -177,11 +213,17 @@ fun FilesTab(
             return
         }
 
+        val sizeLabel = if (isAtRoot && deviceTotals != null) {
+            "${formatBytes(currentFolder.size)} /${formatBytes(deviceTotals.first)}"
+        } else {
+            formatBytes(currentFolder.size)
+        }
+
         // Scrollable breadcrumb navigation bar
         BreadcrumbBar(
             rootNode = rootNode!!,
             pathStack = currentPathStack,
-            currentFolderSize = currentFolder.size,
+            sizeLabel = sizeLabel,
             onSelectIndex = onNavigateToPathIndex
         )
 
@@ -232,6 +274,7 @@ fun FilesTab(
 
     // File details ModalBottomSheet
     selectedFile?.let { file ->
+        val isVirtualSystem = file.path == VIRTUAL_SYSTEM_PATH
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = { selectedFile = null },
@@ -263,9 +306,13 @@ fun FilesTab(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
-                    text = "${file.category.label} · ${formatBytes(file.size)} · ${
-                        formatPercent(file.size, currentFolder?.size ?: file.size)
-                    } of folder",
+                    text = if (isVirtualSystem) {
+                        "${formatBytes(file.size)} ·${formatPercent(file.size, currentFolder?.size ?: file.size)} of used storage"
+                    } else {
+                        "${file.category.label} · ${formatBytes(file.size)} ·${
+                            formatPercent(file.size, currentFolder?.size ?: file.size)
+                        } of folder"
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -278,8 +325,16 @@ fun FilesTab(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = file.path,
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        text = if (isVirtualSystem) {
+                            "Includes installed apps, app data/caches (see the Apps & Cache tab), Android OS partitions, and protected folders (/Android/data & /Android/obb) that Android hides from standard file access."
+                        } else {
+                            file.path
+                        },
+                        style = if (isVirtualSystem) {
+                            MaterialTheme.typography.bodySmall
+                        } else {
+                            MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+                        },
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(12.dp)
                     )
@@ -297,23 +352,25 @@ fun FilesTab(
                     ) {
                         Text("Close")
                     }
-                    Button(
-                        onClick = {
-                            filePendingDelete = file
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.error,
-                            contentColor = MaterialTheme.colorScheme.onError
-                        ),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Delete")
+                    if (!isVirtualSystem) {
+                        Button(
+                            onClick = {
+                                filePendingDelete = file
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.error,
+                                contentColor = MaterialTheme.colorScheme.onError
+                            ),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Delete")
+                        }
                     }
                 }
             }
@@ -433,7 +490,7 @@ fun FilesTab(
 private fun BreadcrumbBar(
     rootNode: FileNode,
     pathStack: List<String>,
-    currentFolderSize: Long,
+    sizeLabel: String,
     onSelectIndex: (Int) -> Unit
 ) {
     val listState = rememberLazyListState()
@@ -491,7 +548,7 @@ private fun BreadcrumbBar(
         Spacer(modifier = Modifier.width(8.dp))
 
         Text(
-            text = formatBytes(currentFolderSize),
+            text = sizeLabel,
             style = MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.Monospace),
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface
@@ -577,14 +634,4 @@ fun PermissionRequiredCard(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(modifier = Modifier.height(20.dp))
-                FilledTonalButton(
-                    onClick = onGrantClick,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(buttonLabel)
-                }
-            }
-        }
-    }
-}
+                Spacer(modifier = Modifier.
