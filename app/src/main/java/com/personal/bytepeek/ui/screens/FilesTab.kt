@@ -214,7 +214,7 @@ fun FilesTab(
         }
 
         val sizeLabel = if (isAtRoot && deviceTotals != null) {
-            "${formatBytes(currentFolder.size)} /${formatBytes(deviceTotals.first)}"
+            "${formatBytes(currentFolder.size)} / ${formatBytes(deviceTotals.first)}"
         } else {
             formatBytes(currentFolder.size)
         }
@@ -307,9 +307,9 @@ fun FilesTab(
 
                 Text(
                     text = if (isVirtualSystem) {
-                        "${formatBytes(file.size)} ·${formatPercent(file.size, currentFolder?.size ?: file.size)} of used storage"
+                        "${formatBytes(file.size)} · ${formatPercent(file.size, currentFolder?.size ?: file.size)} of used storage"
                     } else {
-                        "${file.category.label} · ${formatBytes(file.size)} ·${
+                        "${file.category.label} · ${formatBytes(file.size)} · ${
                             formatPercent(file.size, currentFolder?.size ?: file.size)
                         } of folder"
                     },
@@ -634,4 +634,14 @@ fun PermissionRequiredCard(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(modifier = Modifier.
+                Spacer(modifier = Modifier.height(20.dp))
+                FilledTonalButton(
+                    onClick = onGrantClick,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(buttonLabel)
+                }
+            }
+        }
+    }
+}
