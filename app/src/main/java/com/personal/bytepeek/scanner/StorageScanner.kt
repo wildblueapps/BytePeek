@@ -1,7 +1,10 @@
 package com.personal.bytepeek.scanner
 
+import android.app.usage.StorageStatsManager
+import android.content.Context
 import android.os.Environment
 import android.os.SystemClock
+import android.os.storage.StorageManager
 import com.personal.bytepeek.model.FileNode
 import com.personal.bytepeek.model.ScanProgress
 import kotlinx.coroutines.Dispatchers
@@ -14,6 +17,19 @@ import java.nio.file.Files
 object StorageScanner {
 
     private const val PROGRESS_THROTTLE_MS = 120L
+
+    /**
+     * Pulls exact hardware total & free bytes from the OS via StorageStatsManager,
+     * matching what Samsung's My Files reports.
+     */
+    fun getDeviceStorageTotals(context: Context): Pair<Long, Long>? = runCatching {
+        val storageStatsManager =
+            context.getSystemService(Context.STORAGE_STATS_SERVICE) as StorageStatsManager
+        val uuid = StorageManager.UUID_DEFAULT
+        val totalBytes = storageStatsManager.getTotalBytes(uuid)
+        val freeBytes = storageStatsManager.getFreeBytes(uuid)
+        totalBytes to freeBytes
+    }.getOrNull()
 
     /**
      * Recursively scans external storage on [Dispatchers.IO].
