@@ -30,19 +30,23 @@ BytePeek requires two special Android permissions to function fully:
 
 Due to Android 11+ scoped storage restrictions, standard apps without root or Shizuku cannot read inside `/Android/data` or `/Android/obb`. BytePeek accounts for this space in the **Apps / System / Protected** treemap block on the root screen.
 
-## Building from Source
+## Download & Install
 
-This project builds automatically via **GitHub Actions** (`.github/workflows/build-apk.yml`) on every push to `main`.
+Every push to `main` automatically builds and publishes a new APK via **GitHub Actions** (`.github/workflows/build-apk.yml`).
 
-To grab the latest APK:
+### From Releases (Recommended)
+1. Go to the [**Releases**](../../releases) section on the right side of this repository.
+2. Open the latest **`BytePeek v1.0.x`** release.
+3. Download **`app-debug.apk`** directly on your Android device and install it.
+
+### From Actions Artifacts (Alternative)
 1. Open the **Actions** tab in this repository.
 2. Select the latest successful **Build Android APK** run.
-3. Scroll to **Artifacts** and download **`bytepeek-debug`** (from a web browser).
-4. Extract the `.zip` archive and install `app-debug.apk` on your Android device.
+3. Scroll to **Artifacts**, download **`bytepeek-debug`**, extract the `.zip` archive, and install `app-debug.apk`.
 
 ## Tech Stack
 
 - **Kotlin** & **Coroutines**
 - **Jetpack Compose** & **Material 3**
 - **Android `StorageStatsManager`** & `java.nio.file`
-- **GitHub Actions** (Gradle `assembleDebug` CI build)
+- **GitHub Actions** (Gradle `assembleDebug` CI build & automated GitHub Releases)
